@@ -10,7 +10,7 @@ from scipy.ndimage import maximum_filter
 
 from .model import STRIDE, build_model, inputs, response
 
-WEIGHTS = Path(__file__).with_name("detector.safetensors")
+WEIGHTS = Path(__file__).resolve().parents[2] / "weights" / "heatmap.safetensors"
 DEFAULT_THRESHOLD = 0.35
 
 

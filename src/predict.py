@@ -7,7 +7,7 @@ from pathlib import Path
 import torch
 
 from .data import frames
-from .detector import DEFAULT_THRESHOLD, WEIGHTS, Detector
+from .heatmap.detector import DEFAULT_THRESHOLD, WEIGHTS, Detector
 
 
 def sources(path: Path) -> dict[str, Path]:

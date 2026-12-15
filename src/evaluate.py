@@ -7,7 +7,7 @@ import numpy as np
 import torch
 
 from .data import frames
-from .detector import DEFAULT_THRESHOLD, WEIGHTS, Detector
+from .heatmap.detector import DEFAULT_THRESHOLD, WEIGHTS, Detector
 from .metrics import match_distances
 from .reference import references, split_sequences
 

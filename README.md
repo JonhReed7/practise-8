@@ -1,17 +1,28 @@
 # Filament Challenge 2026 · трек B
 
-Ищем точки пересечения центральных линий филаментов на кадрах
-микроскопии. В каталоге [`artur/`](artur) находится первое решение
-для сравнения в команде. Оно работает на CPU. Веса включены в репозиторий.
+Детектор находит пересечения центральных линий филаментов на кадрах
+микроскопии. Свёрточная сеть строит карту отклика по трём соседним кадрам.
+Для каждого кадра детектор возвращает координаты пересечений и оценку
+уверенности. Для запуска достаточно CPU, веса входят в репозиторий.
 
 На 270 кадрах отложенных синтетических записей детектор нашёл 560 из
 801 пересечения. При допуске 3 пикселя **F1 = 0,7157**, медианная ошибка
 совпавших точек составила 0,593 пикселя. Это локальная проверка на открытых
 данных. Результат контрольного тестирования пока неизвестен.
 
-- [Исследование данных и выбор метода](docs/artur/approach.md)
-- [Устройство детектора и правила измерения качества](docs/artur/architecture.md)
-- [Сравнение версий, проверка и ограничения](docs/artur/results.md)
+- [Исследование данных и выбор метода](docs/approach.md)
+- [Устройство детектора и правила измерения качества](docs/architecture.md)
+- [Сравнение версий, проверка и ограничения](docs/results.md)
+
+## Структура проекта
+
+| Каталог | Назначение |
+| --- | --- |
+| [`src/`](src/) | Чтение данных, подготовка эталонов, запуск и оценка детекторов |
+| [`src/heatmap/`](src/heatmap/) | Свёрточная сеть, её обучение и поиск точек на карте отклика |
+| [`weights/`](weights/) | Обученные веса |
+| [`tests/`](tests/) | Тесты обработки данных, детектора и метрик |
+| [`docs/`](docs/) | Методика и результаты экспериментов |
 
 ## Запуск
 
@@ -21,13 +32,13 @@ i5-12450H. Команды для PowerShell из корня репозитори
 
 ```powershell
 uv venv --python 3.12 .venv
-uv pip install --python .venv/Scripts/python.exe -r artur/requirements.txt
-.venv/Scripts/python.exe -m artur.predict --input data/synthetic/S0052.zip --output outputs
-.venv/Scripts/python.exe -m artur.predict --input data/real --output outputs
+uv pip install --python .venv/Scripts/python.exe -r requirements.txt
+.venv/Scripts/python.exe -m src.predict --input data/synthetic/S0052.zip --output outputs
+.venv/Scripts/python.exe -m src.predict --input data/real --output outputs
 ```
 
 Можно также использовать `python -m venv .venv` и
-`.venv/Scripts/python.exe -m pip install -r artur/requirements.txt`.
+`.venv/Scripts/python.exe -m pip install -r requirements.txt`.
 В командах ниже `python` обозначает интерпретатор этого окружения.
 
 - [Синтетические данные](https://doi.org/10.5281/zenodo.24190760).
@@ -64,10 +75,10 @@ uv pip install --python .venv/Scripts/python.exe -r artur/requirements.txt
 
 ```powershell
 python -m pytest -q tests
-python -m artur.explore data/synthetic
-python -m artur.evaluate data/synthetic --split dev --sweep
-python -m artur.evaluate data/synthetic --split dev
-python -m artur.evaluate data/synthetic --split val
+python -m src.explore data/synthetic
+python -m src.evaluate data/synthetic --split dev --sweep
+python -m src.evaluate data/synthetic --split dev
+python -m src.evaluate data/synthetic --split val
 ```
 
 Сеть обучена на 54 записях. Для выбора версии и порога 0,35 использованы
@@ -79,9 +90,9 @@ python -m artur.evaluate data/synthetic --split val
 и полный `index.csv`. Веса сохраняются отдельно от поставляемой модели.
 
 ```powershell
-python -m artur.train data/synthetic --output runs/base.safetensors
-python -m artur.train data/synthetic --refine runs/base.safetensors --temporal --output runs/temporal.safetensors
-python -m artur.evaluate data/synthetic --weights runs/temporal.safetensors --split dev
+python -m src.heatmap.train data/synthetic --output runs/base.safetensors
+python -m src.heatmap.train data/synthetic --refine runs/base.safetensors --temporal --output runs/temporal.safetensors
+python -m src.evaluate data/synthetic --weights runs/temporal.safetensors --split dev
 ```
 
 На обоих этапах используются seed 2026, 20 эпох, размер батча 128, AdamW
@@ -91,6 +102,6 @@ python -m artur.evaluate data/synthetic --weights runs/temporal.safetensors --sp
 обучения на другом оборудовании не гарантируется.
 
 Повторный запуск второго этапа в чистом окружении на той же машине
-дал побитово одинаковые веса. Размер `artur/detector.safetensors` равен
+дал побитово одинаковые веса. Размер `weights/heatmap.safetensors` равен
 62 140 байтам, SHA-256 равна
 `4f2c5ef0d409f8439f76c2a0919710cface4e079e6af1bc7e3caaeca16087218`.

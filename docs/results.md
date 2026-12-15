@@ -1,4 +1,4 @@
-# A3–A4. Проверка первого детектора
+# Оценка детектора на основе карты отклика
 
 Все расчёты ниже сделаны на открытых данных. Разбиение по записям
 зафиксировано в [исследовании данных](approach.md). Эталон построен
@@ -28,15 +28,15 @@
 с начальным число ложных срабатываний уменьшилось на 121, а пропусков
 на 43. Цена усреднения по поворотам — четыре прохода сети на один кадр.
 
-Команды для сравнения после обучения двух моделей по [инструкции](../../README.md)
+Команды для сравнения после обучения двух моделей по [инструкции](../README.md)
 приведены ниже. Промежуточный однокадровый вариант обучается отдельно.
 
 ```powershell
-python -m artur.evaluate data/synthetic --weights runs/base.safetensors --single-pass --sweep
-python -m artur.train data/synthetic --refine runs/base.safetensors --epochs 15 --output runs/refined.safetensors
-python -m artur.evaluate data/synthetic --weights runs/refined.safetensors --single-pass --sweep
-python -m artur.evaluate data/synthetic --single-pass --sweep
-python -m artur.evaluate data/synthetic --sweep
+python -m src.evaluate data/synthetic --weights runs/base.safetensors --single-pass --sweep
+python -m src.heatmap.train data/synthetic --refine runs/base.safetensors --epochs 15 --output runs/refined.safetensors
+python -m src.evaluate data/synthetic --weights runs/refined.safetensors --single-pass --sweep
+python -m src.evaluate data/synthetic --single-pass --sweep
+python -m src.evaluate data/synthetic --sweep
 ```
 
 ## Отложенные записи val

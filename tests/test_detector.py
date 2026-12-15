@@ -6,11 +6,11 @@ import pytest
 import torch
 from PIL import Image
 
-from artur.data import frames
-from artur.detector import Detector, decode
-from artur.model import build_model, inputs, preprocess, response
-from artur.predict import predict, sources
-from artur.train import add_context, hard_examples, heatmap
+from src.data import frames
+from src.heatmap.detector import Detector, decode
+from src.heatmap.model import build_model, inputs, preprocess, response
+from src.heatmap.train import add_context, hard_examples, heatmap
+from src.predict import predict, sources
 
 
 def crossing():

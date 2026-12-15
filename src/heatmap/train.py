@@ -1,4 +1,4 @@
-"""Train the first detector on the synthetic sequence archives."""
+"""Train the heatmap detector on synthetic sequence archives."""
 
 import argparse
 from pathlib import Path
@@ -9,9 +9,9 @@ from safetensors.torch import load_model, save_model
 from scipy.ndimage import maximum_filter
 from torch import nn
 
-from .data import frames
+from ..data import frames
+from ..reference import references, split_sequences
 from .model import MARGIN, STRIDE, build_model, inputs, response
-from .reference import references, split_sequences
 
 SEED = 2026
 PATCH = 24
@@ -140,7 +140,7 @@ def train(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("data", type=Path)
-    parser.add_argument("--output", type=Path, default=Path("runs/artur.safetensors"))
+    parser.add_argument("--output", type=Path, default=Path("runs/base.safetensors"))
     parser.add_argument("--epochs", type=int, default=20)
     parser.add_argument(
         "--refine", type=Path, help="Mine hard negatives with these initial weights"

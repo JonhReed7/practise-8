@@ -5,8 +5,8 @@ from zipfile import ZipFile
 import numpy as np
 import pytest
 
-from artur.metrics import match_distances
-from artur.reference import intersections, references, split_sequences
+from src.metrics import match_distances
+from src.reference import intersections, references, split_sequences
 
 
 def tracks(*lines):
