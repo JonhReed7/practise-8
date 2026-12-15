@@ -1,0 +1,8 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
+numpy==1.26.4
+Pillow==11.0.0
+scipy==1.14.1
+safetensors==0.5.3
+torch==2.5.0+cpu
+shapely==2.1.2
+pytest==9.0.1

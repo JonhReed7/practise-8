@@ -1,0 +1,17 @@
+# Local challenge materials and generated results
+/data/
+/Filament_Challenge_submission_template/
+/Filament_Challenge_submission_template.zip
+/task.md
+/outputs/
+/runs/
+
+# Python and tools
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.env
+.idea/
+.vscode/
