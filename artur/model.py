@@ -1,0 +1,41 @@
+"""A fully convolutional detector on a half-resolution pixel grid."""
+
+import numpy as np
+import torch
+from scipy.ndimage import gaussian_filter
+from torch import nn
+
+STRIDE = 2
+MARGIN = 7  # receptive field radius, in output cells
+
+
+def preprocess(image: np.ndarray) -> np.ndarray:
+    """Reduce sensor noise, then normalize contrast independently for each frame."""
+    if image.ndim != 2 or not image.size or not np.isfinite(image).all():
+        raise ValueError("Expected a non-empty, finite grayscale image")
+    smooth = gaussian_filter(image.astype(np.float32), sigma=1.0)[::STRIDE, ::STRIDE]
+    low, background, bright = np.percentile(smooth, (16, 50, 99.5))
+    scale = max(bright - background, 4 * (background - low), 1e-6)
+    return np.clip((smooth - background) / scale, -0.5, 3.0)
+
+
+def build_model() -> nn.Sequential:
+    layers = []
+    for i in range(MARGIN):
+        layers.extend(
+            [
+                nn.Conv2d(1 if i == 0 else 16, 16, 3, padding=1, bias=False),
+                nn.BatchNorm2d(16),
+                nn.SiLU(),
+            ]
+        )
+    head = nn.Conv2d(16, 1, 1)
+    nn.init.constant_(head.bias, -4.0)
+    return nn.Sequential(*layers, head)
+
+
+@torch.inference_mode()
+def response(model: nn.Module, image: np.ndarray) -> np.ndarray:
+    """Score a normalized frame with the same border context as training crops."""
+    x = torch.from_numpy(np.pad(image, MARGIN))[None, None]
+    return model(x)[0, 0, MARGIN:-MARGIN, MARGIN:-MARGIN].sigmoid().numpy()
