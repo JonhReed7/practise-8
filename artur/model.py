@@ -1,5 +1,7 @@
 """A fully convolutional detector on a half-resolution pixel grid."""
 
+from collections.abc import Iterable, Iterator
+
 import numpy as np
 import torch
 from scipy.ndimage import gaussian_filter
@@ -19,12 +21,33 @@ def preprocess(image: np.ndarray) -> np.ndarray:
     return np.clip((smooth - background) / scale, -0.5, 3.0)
 
 
-def build_model() -> nn.Sequential:
+def inputs(images: Iterable[np.ndarray], channels: int) -> Iterator[np.ndarray]:
+    """Slide over a single record, repeating its first/last frame at the edges."""
+    stream = map(preprocess, images)
+    if channels == 1:
+        for image in stream:
+            yield image[None]
+        return
+    if channels != 3:
+        raise ValueError(f"Expected 1 or 3 input channels, got {channels}")
+    current = next(stream, None)
+    if current is None:
+        return
+    previous = current
+    for following in stream:
+        if current.shape != following.shape:
+            raise ValueError("Frames in one stack must have the same size")
+        yield np.stack((previous, current, following))
+        previous, current = current, following
+    yield np.stack((previous, current, current))
+
+
+def build_model(channels: int = 1) -> nn.Sequential:
     layers = []
     for i in range(MARGIN):
         layers.extend(
             [
-                nn.Conv2d(1 if i == 0 else 16, 16, 3, padding=1, bias=False),
+                nn.Conv2d(channels if i == 0 else 16, 16, 3, padding=1, bias=False),
                 nn.BatchNorm2d(16),
                 nn.SiLU(),
             ]
@@ -37,5 +60,6 @@ def build_model() -> nn.Sequential:
 @torch.inference_mode()
 def response(model: nn.Module, image: np.ndarray) -> np.ndarray:
     """Score a normalized frame with the same border context as training crops."""
-    x = torch.from_numpy(np.pad(image, MARGIN))[None, None]
+    border = (MARGIN, MARGIN)
+    x = torch.from_numpy(np.pad(image, ((0, 0), border, border)))[None]
     return model(x)[0, 0, MARGIN:-MARGIN, MARGIN:-MARGIN].sigmoid().numpy()

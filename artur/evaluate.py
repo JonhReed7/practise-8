@@ -21,9 +21,9 @@ def report(label: str, records: list, threshold: float, radius: float) -> None:
         predicted += len(selected)
         errors.extend(match_distances(truth, selected, radius))
     tp = len(errors)
-    precision = tp / predicted if predicted else 0
-    recall = tp / actual if actual else 0
-    f1 = 2 * tp / (actual + predicted) if actual + predicted else 0
+    precision = tp / predicted if predicted else np.nan
+    recall = tp / actual if actual else np.nan
+    f1 = 2 * tp / (actual + predicted) if actual + predicted else np.nan
     median = np.median(errors) if errors else float("nan")
     print(
         f"{label:>6} {len(records):4d} {threshold:5.2f} {radius:5.1f} "
@@ -38,19 +38,26 @@ def main() -> None:
     parser.add_argument("--weights", type=Path, default=WEIGHTS)
     parser.add_argument("--split", choices=("dev", "val"), default="dev")
     parser.add_argument("--sweep", action="store_true", help="Sweep thresholds on dev")
+    parser.add_argument(
+        "--single-pass", action="store_true", help="Disable rotation averaging"
+    )
     args = parser.parse_args()
     if args.sweep and args.split != "dev":
         parser.error("Use --split dev for threshold selection")
     torch.set_num_threads(4)
-    detector = Detector(args.weights, 0.1 if args.sweep else DEFAULT_THRESHOLD)
+    detector = Detector(
+        args.weights,
+        0.1 if args.sweep else DEFAULT_THRESHOLD,
+        rotate=not args.single_pass,
+    )
     records = []
     print("   set    n   thr    px    TP    FP    FN      P      R     F1   med")
     for sequence in split_sequences(args.data)[args.split]:
         path = args.data / f"{sequence}.zip"
         truth = references(path)
         batch = [
-            (truth.get(i, np.empty((0, 2))), detector(image))
-            for i, image in enumerate(frames(path))
+            (truth.get(i, np.empty((0, 2))), points)
+            for i, points in enumerate(detector.sequence(frames(path)))
         ]
         if not args.sweep:
             report(sequence, batch, DEFAULT_THRESHOLD, 3.0)

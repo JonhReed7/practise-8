@@ -37,10 +37,10 @@ def sources(path: Path) -> dict[str, Path]:
 
 def predict(detector: Detector, source: Path, name: str, output: Path) -> None:
     records = []
-    for i, image in enumerate(frames(source)):
+    for i, detections in enumerate(detector.sequence(frames(source))):
         points = [
             {"x": round(x, 4), "y": round(y, 4), "score": round(score, 6)}
-            for x, y, score in detector(image)
+            for x, y, score in detections
         ]
         records.append({"frame": i, "points": points})
     result = {"sequence_id": name, "frames": records}
@@ -59,9 +59,12 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--weights", type=Path, default=WEIGHTS)
     parser.add_argument("--threshold", type=float, default=DEFAULT_THRESHOLD)
+    parser.add_argument(
+        "--single-pass", action="store_true", help="Disable rotation averaging"
+    )
     args = parser.parse_args()
     torch.set_num_threads(4)
-    detector = Detector(args.weights, args.threshold)
+    detector = Detector(args.weights, args.threshold, rotate=not args.single_pass)
     for name, path in sources(args.input).items():
         predict(detector, path, name, args.output)
 

@@ -8,9 +8,9 @@ from PIL import Image
 
 from artur.data import frames
 from artur.detector import Detector, decode
-from artur.model import preprocess
+from artur.model import build_model, inputs, preprocess, response
 from artur.predict import predict, sources
-from artur.train import heatmap
+from artur.train import add_context, hard_examples, heatmap
 
 
 def crossing():
@@ -100,3 +100,32 @@ def test_directory_ignores_annotations_and_rejects_duplicate_sequences(tmp_path)
     (tmp_path / "seq.zip").touch()
     with pytest.raises(ValueError, match="Duplicate sequence"):
         sources(tmp_path)
+
+
+def test_context_stops_at_sequence_boundaries():
+    images = [np.roll(crossing(), k, axis=1) for k in (0, 3, 5)]
+    a, b, c = map(preprocess, images)
+    triples = list(inputs(iter(images), 3))
+    np.testing.assert_array_equal(triples, [[a, a, b], [a, b, c], [b, c, c]])
+    np.testing.assert_array_equal(list(inputs(images[:1], 3)), [[a, a, a]])
+    np.testing.assert_array_equal(list(inputs(images, 1)), [[a], [b], [c]])
+    assert not list(inputs([], 3))
+
+
+def test_context_initialization_keeps_single_frame_response():
+    model = build_model().eval()
+    a, b = preprocess(crossing()), np.zeros((33, 43), dtype=np.float32)
+    expected = response(model, a[None])
+    add_context(model)
+    np.testing.assert_allclose(
+        response(model, np.stack((b, a, b))), expected, atol=1e-6
+    )
+
+
+def test_mining_excludes_correct_detections_and_weak_responses():
+    target = heatmap((16, 16), np.array([[10, 10]]))
+    scores = np.zeros_like(target)
+    scores[5, 5] = 0.9
+    scores[12, 4] = 0.8
+    scores[1, 1] = 0.05
+    np.testing.assert_array_equal(hard_examples(scores, target), [[12, 4]])

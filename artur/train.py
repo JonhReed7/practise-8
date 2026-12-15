@@ -5,11 +5,12 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from safetensors.torch import save_model
+from safetensors.torch import load_model, save_model
+from scipy.ndimage import maximum_filter
 from torch import nn
 
 from .data import frames
-from .model import MARGIN, STRIDE, build_model, preprocess
+from .model import MARGIN, STRIDE, build_model, inputs, response
 from .reference import references, split_sequences
 
 SEED = 2026
@@ -30,14 +31,24 @@ def heatmap(shape: tuple[int, int], points: np.ndarray) -> np.ndarray:
     return target
 
 
-def training_patches(root: Path) -> torch.Tensor:
+def hard_examples(scores: np.ndarray, target: np.ndarray) -> np.ndarray:
+    """Find strong but unlabelled peaks in a training image."""
+    mask = (scores == maximum_filter(scores, size=5)) & (scores >= 0.1)
+    y, x = np.where(mask & (target < 0.05))
+    top = np.argsort(-scores[y, x])[:5]
+    return np.column_stack((y[top], x[top]))
+
+
+def training_patches(
+    root: Path, miner: nn.Module | None, channels: int
+) -> torch.Tensor:
     rng = np.random.default_rng(SEED)
     patches = []
     for sequence in split_sequences(root)["train"]:
         path = root / f"{sequence}.zip"
         truth = references(path)
-        for i, raw in enumerate(frames(path)):
-            image = preprocess(raw)
+        for i, window in enumerate(inputs(frames(path), channels)):
+            image = window[channels // 2]
             points = truth.get(i, np.empty((0, 2)))
             target = heatmap(image.shape, points)
             # Mix true crossings with bright structures and ordinary background.
@@ -52,8 +63,11 @@ def training_patches(root: Path) -> torch.Tensor:
                     rng.integers(image.shape, size=(1, 2)),
                 )
             )
+            if miner is not None:
+                mined = hard_examples(response(miner, image[None]), target)
+                samples = np.vstack((samples, mined))
             padded = np.pad(
-                np.stack((image, target)),
+                np.concatenate((window, target[None])),
                 ((0, 0), (PATCH // 2, PATCH // 2), (PATCH // 2, PATCH // 2)),
             )
             for y, x in np.clip(samples, 0, np.array(image.shape) - 1):
@@ -66,18 +80,42 @@ def augment(batch: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     batch = batch.rot90(int(torch.randint(4, ())), (2, 3))
     if torch.rand(()) < 0.5:
         batch = batch.flip(3)
-    x, y = batch.split(1, dim=1)
+    x, y = batch[:, :-1], batch[:, -1:]
+    if x.shape[1] == 3:
+        if torch.rand(()) < 0.5:
+            x = x.flip(1)
+        # Also teach the network to work on individual TIFF images.
+        x = torch.where(torch.rand((len(x), 1, 1, 1)) < 0.15, x[:, 1:2], x)
     gain = 0.75 + 0.5 * torch.rand(len(x), 1, 1, 1)
     return x * gain, y
 
 
-def train(root: Path, output: Path, epochs: int) -> None:
+def add_context(model: nn.Sequential) -> None:
+    """Start with exactly the original detector, then learn the neighbor filters."""
+    layer = nn.Conv2d(3, 16, 3, padding=1, bias=False)
+    with torch.no_grad():
+        layer.weight.zero_()
+        layer.weight[:, 1:2].copy_(model[0].weight)
+    model[0] = layer
+    model.to(memory_format=torch.channels_last)
+
+
+def train(
+    root: Path, output: Path, epochs: int, refine: Path | None, temporal: bool
+) -> None:
     torch.manual_seed(SEED)
     torch.set_num_threads(4)
     model = build_model().to(memory_format=torch.channels_last)
-    patches = training_patches(root)
+    if refine:
+        load_model(model, str(refine))
+    patches = training_patches(
+        root, model.eval() if refine else None, 3 if temporal else 1
+    )
+    if temporal:
+        add_context(model)
+    model.train()
     print(f"Training on {len(patches)} patches", flush=True)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=0.003)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=0.0015 if refine else 0.003)
     schedule = torch.optim.lr_scheduler.CosineAnnealingLR(
         optimizer, epochs, eta_min=0.00015
     )
@@ -104,10 +142,20 @@ def main() -> None:
     parser.add_argument("data", type=Path)
     parser.add_argument("--output", type=Path, default=Path("runs/artur.safetensors"))
     parser.add_argument("--epochs", type=int, default=20)
+    parser.add_argument(
+        "--refine", type=Path, help="Mine hard negatives with these initial weights"
+    )
+    parser.add_argument(
+        "--temporal", action="store_true", help="Include adjacent frames in refinement"
+    )
     args = parser.parse_args()
     if args.epochs < 1:
         parser.error("--epochs must be positive")
-    train(args.data, args.output, args.epochs)
+    if args.temporal and not args.refine:
+        parser.error("--temporal requires single-frame weights via --refine")
+    if args.refine and args.output.resolve() == args.refine.resolve():
+        parser.error("Choose a separate --output for refined weights")
+    train(args.data, args.output, args.epochs, args.refine, args.temporal)
 
 
 if __name__ == "__main__":
