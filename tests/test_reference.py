@@ -1,10 +1,13 @@
 import csv
+import sys
 from itertools import product
 from zipfile import ZipFile
 
 import numpy as np
 import pytest
+from PIL import Image
 
+from src import evaluate
 from src.explore import brightest
 from src.metrics import match_distances
 from src.reference import intersections, references, split_sequences
@@ -84,6 +87,30 @@ def test_no_peaks_when_oracle_count_is_zero():
     assert brightest(np.ones((4, 4)), 0).shape == (0, 2)
     with pytest.raises(ValueError):
         brightest(np.ones((4, 4)), -1)
+
+
+def test_sweep_refuses_held_out_data_before_reading_any_files(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["evaluate", ".", "--split", "val", "--sweep"])
+    with pytest.raises(SystemExit) as exc:
+        evaluate.main()
+    assert exc.value.code == 2
+    assert "Use --split dev" in capsys.readouterr().err
+
+
+def test_missing_frame_cannot_silently_hide_false_negatives(tmp_path, monkeypatch):
+    stack = tmp_path / "stack.tif"
+    Image.new("L", (16, 16)).save(stack)
+    with ZipFile(tmp_path / "short.zip", "w") as archive:
+        archive.write(stack, "stack.tif")
+        archive.writestr(
+            "tracks.csv",
+            "track_id,frame,point_index,y,x,width\n"
+            "1,1,0,1,0,3\n1,1,1,1,3,3\n2,1,0,0,2,3\n2,1,1,2,2,3\n",
+        )
+    monkeypatch.setattr(evaluate, "split_sequences", lambda root: {"dev": ["short"]})
+    monkeypatch.setattr(sys, "argv", ["evaluate", str(tmp_path), "--detector", "radial"])
+    with pytest.raises(ValueError, match="30 frames"):
+        evaluate.main()
 
 
 def test_split_is_stratified_disjoint_and_independent_of_row_order(tmp_path):

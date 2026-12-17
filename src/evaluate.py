@@ -4,10 +4,9 @@ import argparse
 from pathlib import Path
 
 import numpy as np
-import torch
 
 from .data import frames
-from .heatmap.detector import DEFAULT_THRESHOLD, WEIGHTS, Detector
+from .detectors import add_arguments, build_detector
 from .metrics import match_distances
 from .reference import references, split_sequences
 
@@ -35,21 +34,13 @@ def report(label: str, records: list, threshold: float, radius: float) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("data", type=Path)
-    parser.add_argument("--weights", type=Path, default=WEIGHTS)
+    add_arguments(parser)
     parser.add_argument("--split", choices=("dev", "val"), default="dev")
     parser.add_argument("--sweep", action="store_true", help="Sweep thresholds on dev")
-    parser.add_argument(
-        "--single-pass", action="store_true", help="Disable rotation averaging"
-    )
     args = parser.parse_args()
     if args.sweep and args.split != "dev":
         parser.error("Use --split dev for threshold selection")
-    torch.set_num_threads(4)
-    detector = Detector(
-        args.weights,
-        0.1 if args.sweep else DEFAULT_THRESHOLD,
-        rotate=not args.single_pass,
-    )
+    detector = build_detector(parser, args, 0.1 if args.sweep else None)
     records = []
     print("   set    n   thr    px    TP    FP    FN      P      R     F1   med")
     for sequence in split_sequences(args.data)[args.split]:
@@ -59,15 +50,17 @@ def main() -> None:
             (truth.get(i, np.empty((0, 2))), points)
             for i, points in enumerate(detector.sequence(frames(path)))
         ]
+        if len(batch) != 30 or any(i < 0 or i >= len(batch) for i in truth):
+            raise ValueError(f"{sequence}: expected 30 frames numbered 0 to 29")
         if not args.sweep:
-            report(sequence, batch, DEFAULT_THRESHOLD, 3.0)
+            report(sequence, batch, detector.threshold, 3.0)
         records.extend(batch)
     if args.sweep:
         for i in range(10, 91, 5):
             report(args.split, records, i / 100, 3.0)
     else:
         for radius in (2.0, 3.0, 5.0):
-            report(args.split, records, DEFAULT_THRESHOLD, radius)
+            report(args.split, records, detector.threshold, radius)
 
 
 if __name__ == "__main__":
