@@ -36,14 +36,26 @@ def main() -> None:
     parser.add_argument("data", type=Path)
     add_arguments(parser)
     parser.add_argument("--split", choices=("dev", "val"), default="dev")
+    parser.add_argument(
+        "--sequences", nargs="+", help="Explicit subset of sequence IDs in this split"
+    )
     parser.add_argument("--sweep", action="store_true", help="Sweep thresholds on dev")
     args = parser.parse_args()
     if args.sweep and args.split != "dev":
         parser.error("Use --split dev for threshold selection")
+    sequences = split_sequences(args.data)[args.split]
+    label = args.split
+    if args.sequences:
+        subset = set(args.sequences)
+        if len(subset) != len(args.sequences) or not subset.issubset(sequences):
+            parser.error(f"Choose distinct IDs from {args.split}: {sequences}")
+        sequences = [seq for seq in sequences if seq in subset]
+        label += "*"
+        print("Explicit subset:", ", ".join(sequences))
     detector = build_detector(parser, args, 0.1 if args.sweep else None)
     records = []
     print("   set    n   thr    px    TP    FP    FN      P      R     F1   med")
-    for sequence in split_sequences(args.data)[args.split]:
+    for sequence in sequences:
         path = args.data / f"{sequence}.zip"
         truth = references(path)
         batch = [
@@ -57,10 +69,10 @@ def main() -> None:
         records.extend(batch)
     if args.sweep:
         for i in range(10, 91, 5):
-            report(args.split, records, i / 100, 3.0)
+            report(label, records, i / 100, 3.0)
     else:
         for radius in (2.0, 3.0, 5.0):
-            report(args.split, records, detector.threshold, radius)
+            report(label, records, detector.threshold, radius)
 
 
 if __name__ == "__main__":

@@ -97,6 +97,17 @@ def test_sweep_refuses_held_out_data_before_reading_any_files(monkeypatch, capsy
     assert "Use --split dev" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("ids", [["S0002"], ["S0003", "S0003"]])
+def test_subset_rejects_leakage_and_double_counting(monkeypatch, capsys, ids):
+    split = {"dev": ["S0003"], "val": ["S0002"]}
+    monkeypatch.setattr(evaluate, "split_sequences", lambda root: split)
+    monkeypatch.setattr(sys, "argv", ["evaluate", ".", "--sweep", "--sequences", *ids])
+    with pytest.raises(SystemExit) as exc:
+        evaluate.main()
+    assert exc.value.code == 2
+    assert "distinct IDs from dev" in capsys.readouterr().err
+
+
 def test_missing_frame_cannot_silently_hide_false_negatives(tmp_path, monkeypatch):
     stack = tmp_path / "stack.tif"
     Image.new("L", (16, 16)).save(stack)
