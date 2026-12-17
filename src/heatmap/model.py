@@ -1,6 +1,8 @@
 """A fully convolutional detector on a half-resolution pixel grid."""
 
+from collections import deque
 from collections.abc import Iterable, Iterator
+from itertools import chain
 
 import numpy as np
 import torch
@@ -23,6 +25,7 @@ def preprocess(image: np.ndarray) -> np.ndarray:
 
 def inputs(images: Iterable[np.ndarray], channels: int) -> Iterator[np.ndarray]:
     """Slide over a single record, repeating its first/last frame at the edges."""
+
     def normalized():
         shape = None
         for frame in images:
@@ -36,16 +39,27 @@ def inputs(images: Iterable[np.ndarray], channels: int) -> Iterator[np.ndarray]:
         for image in stream:
             yield image[None]
         return
-    if channels != 3:
-        raise ValueError(f"Expected 1 or 3 input channels, got {channels}")
-    current = next(stream, None)
-    if current is None:
+    if channels not in (3, 5):
+        raise ValueError(f"Expected 1, 3 or 5 input channels, got {channels}")
+    first = next(stream, None)
+    if first is None:
         return
-    previous = current
-    for following in stream:
-        yield np.stack((previous, current, following))
-        previous, current = current, following
-    yield np.stack((previous, current, current))
+    radius = channels // 2
+    window = deque([first] * (radius + 1), maxlen=channels)
+    # Read the right edge only after the stream has supplied its last frame.
+    right_edge = (window[-1] for _ in range(radius))
+    for frame in chain(stream, right_edge):
+        window.append(frame)
+        if len(window) == channels:
+            yield np.stack(window)
+
+
+def patch_view(window: np.ndarray, radius: int) -> np.ndarray:
+    """Index zero-padded square crops by center (row, column), without copying them."""
+    padded = np.pad(window, ((0, 0), (radius, radius), (radius, radius)))
+    size = 2 * radius + 1
+    crops = np.lib.stride_tricks.sliding_window_view(padded, (size, size), axis=(1, 2))
+    return crops.transpose(1, 2, 0, 3, 4)
 
 
 def build_model(channels: int = 1) -> nn.Sequential:
@@ -64,8 +78,14 @@ def build_model(channels: int = 1) -> nn.Sequential:
 
 
 @torch.inference_mode()
+def batch_response(model: nn.Module, padded: np.ndarray) -> np.ndarray:
+    """Score a batch of windows with MARGIN cells of input context on each side."""
+    logits = model(torch.from_numpy(padded))
+    return logits[:, 0, MARGIN:-MARGIN, MARGIN:-MARGIN].sigmoid().numpy()
+
+
 def response(model: nn.Module, image: np.ndarray) -> np.ndarray:
     """Score a normalized frame with the same border context as training crops."""
     border = (MARGIN, MARGIN)
-    x = torch.from_numpy(np.pad(image, ((0, 0), border, border)))[None]
-    return model(x)[0, 0, MARGIN:-MARGIN, MARGIN:-MARGIN].sigmoid().numpy()
+    padded = np.pad(image, ((0, 0), border, border))
+    return batch_response(model, padded[None])[0]

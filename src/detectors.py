@@ -43,7 +43,9 @@ class HybridDetector:
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
-        "--detector", choices=("heatmap", "radial", "hybrid"), default="heatmap"
+        "--detector",
+        choices=("heatmap", "heatmap-local", "radial", "hybrid"),
+        default="heatmap",
     )
     parser.add_argument("--weights", type=Path)
     parser.add_argument(
@@ -68,8 +70,13 @@ def build_detector(
     torch.set_num_threads(4)
     if threshold is None:
         threshold = DEFAULT_THRESHOLD
-    if args.detector == "heatmap":
-        return Detector(args.weights or WEIGHTS, threshold, rotate=not args.single_pass)
+    if args.detector in ("heatmap", "heatmap-local"):
+        return Detector(
+            args.weights or WEIGHTS,
+            threshold,
+            rotate=not args.single_pass,
+            local=args.detector == "heatmap-local",
+        )
     floor = max(HybridDetector.MIN_SCORE, threshold - HybridDetector.BONUS)
     base = Detector(args.weights or WEIGHTS, floor, rotate=not args.single_pass)
     return HybridDetector(base, threshold)
