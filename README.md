@@ -13,6 +13,9 @@
 - [Исследование данных и выбор метода](docs/approach.md)
 - [Устройство детектора и правила измерения качества](docs/architecture.md)
 - [Сравнение версий, проверка и ограничения](docs/results.md)
+- [Радиальный метод и эксперименты с гибридом](docs/radial.md)
+- [Исследовательский отчёт](report.md) и [инструкция запуска](RUN.md)
+- [Итоги ревью](docs/review.md) и [подготовка к защите](docs/defense.md)
 
 ## Структура проекта
 
@@ -20,6 +23,9 @@
 | --- | --- |
 | [`src/`](src/) | Чтение данных, подготовка эталонов, запуск и оценка детекторов |
 | [`src/heatmap/`](src/heatmap/) | Свёрточная сеть, её обучение и поиск точек на карте отклика |
+| [`src/radial.py`](src/radial.py) | Независимый поиск по яркости и направлениям нитей без весов |
+| [`src/detectors.py`](src/detectors.py) | Выбор метода и объединение геометрии с откликом сети |
+| [`examples/`](examples/) | Предсказания сети и размеченные примеры кадров |
 | [`weights/`](weights/) | Обученные веса |
 | [`tests/`](tests/) | Тесты обработки данных, детектора и метрик |
 | [`docs/`](docs/) | Методика и результаты экспериментов |
@@ -32,7 +38,7 @@ i5-12450H. Команды для PowerShell из корня репозитори
 
 ```powershell
 uv venv --python 3.12 .venv
-uv pip install --python .venv/Scripts/python.exe -r requirements.txt
+uv pip install --link-mode=copy --python .venv/Scripts/python.exe -r requirements.txt
 .venv/Scripts/python.exe -m src.predict --input data/synthetic/S0052.zip --output outputs
 .venv/Scripts/python.exe -m src.predict --input data/real --output outputs
 ```
@@ -70,6 +76,24 @@ uv pip install --python .venv/Scripts/python.exe -r requirements.txt
 
 Формат выхода и радиус сопоставления рабочие. Для контрольной сдачи
 их нужно сверить с техническим приложением организаторов.
+
+## Выбор детектора и экспорт
+
+По умолчанию работает `heatmap`. Для сравнения укажите `radial` или
+`hybrid`. Разделяйте каталоги результатов разных методов. Опция `--csv`
+добавляет таблицу к JSON. У пустого кадра заполнены только `sequence_id`
+и `frame`. В именах входных записей регистр не различается при поиске
+совпадений, чтобы избежать перезаписи файлов в Windows.
+
+```powershell
+python -m src.predict --input data/synthetic/S0052.zip --output outputs/radial --detector radial --csv
+python -m src.predict --input data/real --output outputs/hybrid --detector hybrid --csv
+python -m src.illustrate data/synthetic/S0052.zip outputs/radial/S0052.json outputs/radial/frame6.png --frame 6 --truth
+```
+
+Для `radial` параметры `--weights` и `--single-pass` неприменимы.
+Разметку читает только команда построения рисунка с `--truth` и модули
+обучения и оценки. Команда предсказания использует только исходные кадры.
 
 ## Воспроизведение
 

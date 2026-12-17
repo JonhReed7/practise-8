@@ -5,6 +5,8 @@
 /task.md
 /outputs/
 /runs/
+/submission.local.json
+/submission.local.zip
 
 # Python and tools
 .venv/
