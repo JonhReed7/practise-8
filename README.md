@@ -5,10 +5,11 @@
 Для каждого кадра детектор возвращает координаты пересечений и оценку
 уверенности. Для запуска достаточно CPU, веса входят в репозиторий.
 
-На 270 кадрах отложенных синтетических записей детектор нашёл 560 из
-801 пересечения. При допуске 3 пикселя **F1 = 0,7157**, медианная ошибка
-совпавших точек составила 0,593 пикселя. Это локальная проверка на открытых
-данных. Результат контрольного тестирования пока неизвестен.
+На 270 кадрах отложенных синтетических записей базовый режим `heatmap`
+нашёл 560 из 801 пересечения при 204 ложных точках. Режим
+`heatmap-verified` с проверкой кандидатов по пяти кадрам нашёл 530
+пересечений при 132 ложных точках. При допуске 3 пикселя F1 составил
+**0,7157 и 0,7245** соответственно. Это локальная проверка на открытых данных.
 
 - [Исследование данных и выбор метода](docs/approach.md)
 - [Устройство детектора и правила измерения качества](docs/architecture.md)
@@ -79,13 +80,18 @@ uv pip install --link-mode=copy --python .venv/Scripts/python.exe -r requirement
 
 ## Выбор детектора и экспорт
 
-По умолчанию работает `heatmap`. Для сравнения укажите `radial` или
-`hybrid`. Разделяйте каталоги результатов разных методов. Опция `--csv`
+По умолчанию работает `heatmap`. Этот режим использован для файлов в `examples/`.
+Вариант `heatmap-local` пересчитывает повороты в окрестностях пиков.
+Вариант `heatmap-verified` дополнительно проверяет эти пики по пяти кадрам.
+Оба набора весов находятся в `weights/`. Также доступны `radial` и `hybrid`.
+Разделяйте каталоги результатов разных методов. Опция `--csv`
 добавляет таблицу к JSON. У пустого кадра заполнены только `sequence_id`
 и `frame`. В именах входных записей регистр не различается при поиске
 совпадений, чтобы избежать перезаписи файлов в Windows.
 
 ```powershell
+python -m src.predict --input data/synthetic/S0052.zip --output outputs/verified --detector heatmap-verified --csv
+python -m src.predict --input data/real --output outputs/verified --detector heatmap-verified --csv
 python -m src.predict --input data/synthetic/S0052.zip --output outputs/radial --detector radial --csv
 python -m src.predict --input data/real --output outputs/hybrid --detector hybrid --csv
 python -m src.illustrate data/synthetic/S0052.zip outputs/radial/S0052.json outputs/radial/frame6.png --frame 6 --truth
@@ -105,10 +111,23 @@ python -m src.evaluate data/synthetic --split dev
 python -m src.evaluate data/synthetic --split val
 ```
 
-Сеть обучена на 54 записях. Для выбора версии и порога 0,35 использованы
-9 отдельных записей dev. Ещё 9 записей val отложены для независимой
+Сеть обучена на 54 записях. Для выбора версии и порога использованы
+9 отдельных записей dev. Порог равен 0,35 для `heatmap` и `heatmap-local`,
+0,40 для `heatmap-verified`. Ещё 9 записей val отложены для независимой
 проверки. Эталонные точки вычисляются из `tracks.csv` во время оценки.
 Для предсказаний разметка не нужна.
+
+Для автоматической проверки варианта с классификатором выполните
+следующие команды. При F1 ниже 0,74 на полном dev или неопределённом F1
+вторая команда завершится с кодом 1 после записи отчёта. Это порог
+регрессионной проверки при допуске 3 пикселя. [Сравнение вариантов и
+расшифровка метрик](docs/results.md).
+
+```powershell
+python -m src.evaluate data/synthetic --detector heatmap-verified --split dev --sweep
+python -m src.evaluate data/synthetic --detector heatmap-verified --split dev --min-f1 0.74 --json runs/dev.json
+python -m src.evaluate data/synthetic --detector heatmap-verified --split val --json runs/val.json
+```
 
 Повторное обучение необязательно. Для него нужны все 54 обучающих ZIP
 и полный `index.csv`. Веса сохраняются отдельно от поставляемой модели.
@@ -129,3 +148,15 @@ python -m src.evaluate data/synthetic --weights runs/temporal.safetensors --spli
 дал побитово одинаковые веса. Размер `weights/heatmap.safetensors` равен
 62 140 байтам, SHA-256 равна
 `4f2c5ef0d409f8439f76c2a0919710cface4e079e6af1bc7e3caaeca16087218`.
+
+Классификатор можно обучить отдельно на кандидатах из train с поставляемой
+моделью. Для проверки собственных весов укажите `--verifier-weights`.
+
+```powershell
+python -m src.heatmap.train data/synthetic --verifier weights/heatmap.safetensors --output runs/verifier.safetensors
+python -m src.evaluate data/synthetic --detector heatmap-verified --verifier-weights runs/verifier.safetensors --split dev
+```
+
+Файл `weights/verifier.safetensors` занимает 54 908 байт, SHA-256
+`986d360e6e1af6335011b3a82957cba2e660a7a7c3ab6ef2d52011e789b16b16`.
+При повторе обучения в этой среде обе копии классификатора совпали побитово.
