@@ -5,6 +5,7 @@ from zipfile import ZipFile
 import numpy as np
 import pytest
 
+from src.explore import brightest
 from src.metrics import match_distances
 from src.reference import intersections, references, split_sequences
 
@@ -67,6 +68,22 @@ def test_matching_prioritizes_count_over_nearest_neighbor():
     assert len(match_distances(truth[:1], guesses, 2)) == 1
     assert len(match_distances(truth, guesses[:0], 2)) == 0
     assert len(match_distances(truth[:0], guesses, 2)) == 0
+
+
+def test_exact_matching_and_invalid_inputs():
+    point = np.array([[1.0, 0.0]])
+    np.testing.assert_array_equal(match_distances(point, point, 0), [0])
+    assert not len(match_distances(point, point + [3.00001, 0], 3))
+    with pytest.raises(ValueError):
+        match_distances(point, point, -1)
+    with pytest.raises(ValueError):
+        match_distances(point, np.array([[np.nan, 0]]), 3)
+
+
+def test_no_peaks_when_oracle_count_is_zero():
+    assert brightest(np.ones((4, 4)), 0).shape == (0, 2)
+    with pytest.raises(ValueError):
+        brightest(np.ones((4, 4)), -1)
 
 
 def test_split_is_stratified_disjoint_and_independent_of_row_order(tmp_path):

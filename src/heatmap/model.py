@@ -23,7 +23,15 @@ def preprocess(image: np.ndarray) -> np.ndarray:
 
 def inputs(images: Iterable[np.ndarray], channels: int) -> Iterator[np.ndarray]:
     """Slide over a single record, repeating its first/last frame at the edges."""
-    stream = map(preprocess, images)
+    def normalized():
+        shape = None
+        for frame in images:
+            if shape is not None and frame.shape != shape:
+                raise ValueError("Frames in one stack must have the same size")
+            shape = frame.shape
+            yield preprocess(frame)
+
+    stream = normalized()
     if channels == 1:
         for image in stream:
             yield image[None]
@@ -35,8 +43,6 @@ def inputs(images: Iterable[np.ndarray], channels: int) -> Iterator[np.ndarray]:
         return
     previous = current
     for following in stream:
-        if current.shape != following.shape:
-            raise ValueError("Frames in one stack must have the same size")
         yield np.stack((previous, current, following))
         previous, current = current, following
     yield np.stack((previous, current, current))

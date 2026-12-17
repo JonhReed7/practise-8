@@ -12,6 +12,10 @@ from .reference import references, split_sequences
 
 
 def brightest(image: np.ndarray, count: int) -> np.ndarray:
+    if count < 0:
+        raise ValueError("Expected a non-negative count")
+    if count == 0:
+        return np.empty((0, 2), dtype=int)
     smooth = gaussian_filter(image.astype(np.float32), sigma=1.5)
     y, x = np.where(smooth == maximum_filter(smooth, size=9))
     top = np.argsort(smooth[y, x])[-count:]
@@ -39,9 +43,8 @@ def main() -> None:
     print(f"Frames: {len(counts)}, empty: {counts.count(0)}, points: {sum(counts)}")
     print(f"Points/frame: {np.mean(counts):.3f}, maximum: {max(counts)}")
     print(f"Frame p99.5 range: {min(range99):.1f} to {max(range99):.1f}")
-    print(
-        f"Brightest K, oracle count, 3 px: {hits}/{sum(counts)} = {hits / sum(counts):.4f}"
-    )
+    ratio = hits / sum(counts) if sum(counts) else np.nan
+    print(f"Brightest K, oracle count, 3 px: {hits}/{sum(counts)} = {ratio:.4f}")
 
 
 if __name__ == "__main__":

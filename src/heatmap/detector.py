@@ -6,8 +6,9 @@ from pathlib import Path
 import numpy as np
 import torch
 from safetensors.torch import load_file
-from scipy.ndimage import maximum_filter
+from scipy.ndimage import label, maximum_filter
 
+from ..points import suppress
 from .model import STRIDE, build_model, inputs, response
 
 WEIGHTS = Path(__file__).resolve().parents[2] / "weights" / "heatmap.safetensors"
@@ -18,19 +19,30 @@ def decode(scores: np.ndarray, threshold: float) -> np.ndarray:
     """Return one (x, y, score) row per peak, ordered by decreasing score."""
     if not 0 < threshold <= 1:
         raise ValueError("Expected 0 < threshold <= 1")
-    y, x = np.where((scores >= threshold) & (scores == maximum_filter(scores, size=3)))
+    maxima = (scores >= threshold) & (scores == maximum_filter(scores, size=3))
+    y, x = np.nonzero(maxima)
+    # A flat maximum is one peak even when its diameter exceeds the NMS radius.
+    # Adjacent 3x3 maxima necessarily have equal scores.
+    if len(y) > 1 and len(np.unique(scores[y, x])) < len(y):
+        labels, count = label(maxima, structure=np.ones((3, 3)))
+        if count < len(y):
+            ids = labels[y, x]
+            sizes = np.bincount(ids)[1:]
+            cx = np.bincount(ids, weights=x)[1:] / sizes
+            cy = np.bincount(ids, weights=y)[1:] / sizes
+            distance = (x - cx[ids - 1]) ** 2 + (y - cy[ids - 1]) ** 2
+            nearest = np.lexsort((distance, ids))[np.cumsum(sizes) - sizes]
+            y, x = y[nearest], x[nearest]
     output = []
-    for i in np.argsort(-scores[y, x], kind="stable"):
-        row, col = y[i], x[i]
+    for row, col in zip(y, x):
         # Refine the position by the centroid of the local response.
         top, left = max(0, row - 1), max(0, col - 1)
         patch = scores[top : row + 2, left : col + 2].astype(float)
         yy, xx = np.indices(patch.shape)
         px = STRIDE * (left + (patch * xx).sum() / patch.sum())
         py = STRIDE * (top + (patch * yy).sum() / patch.sum())
-        if all((px - a) ** 2 + (py - b) ** 2 > 3.0**2 for a, b, _ in output):
-            output.append((px, py, scores[row, col]))
-    return np.asarray(output, dtype=float).reshape(-1, 3)
+        output.append((px, py, scores[row, col]))
+    return suppress(np.asarray(output, dtype=float).reshape(-1, 3))
 
 
 class Detector:

@@ -68,6 +68,19 @@ def test_nearby_equal_maxima_are_merged():
         decode(scores, 0)
 
 
+def test_wide_plateau_counts_once_and_separate_peak_survives():
+    scores = np.zeros((9, 15))
+    scores[1:8, 1:8] = 0.7
+    scores[4, 12] = 0.7
+    np.testing.assert_allclose(decode(scores, 0.7), [[8, 8, 0.7], [24, 8, 0.7]])
+
+
+@pytest.mark.parametrize("channels", [1, 3])
+def test_original_sizes_must_match_even_when_downsampling_hides_difference(channels):
+    with pytest.raises(ValueError, match="same size"):
+        list(inputs([np.zeros((5, 5)), np.zeros((6, 6))], channels))
+
+
 def test_tiff_and_zip_work_without_labels_and_keep_empty_frames(detector, tmp_path):
     image = crossing()
     blank = np.zeros_like(image)
