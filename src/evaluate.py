@@ -31,8 +31,11 @@ def weight_hashes(args: argparse.Namespace) -> dict[str, str]:
     if args.detector == "radial":
         return {}
     from .heatmap.detector import WEIGHTS
+    from .heatmap.verifier import VERIFIER_WEIGHTS
 
     files = {"heatmap": args.weights or WEIGHTS}
+    if args.detector == "heatmap-verified":
+        files["verifier"] = args.verifier_weights or VERIFIER_WEIGHTS
     return {
         name: hashlib.sha256(path.read_bytes()).hexdigest()
         for name, path in files.items()

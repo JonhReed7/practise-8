@@ -1,4 +1,5 @@
 import json
+import sys
 from zipfile import ZipFile
 
 import numpy as np
@@ -9,8 +10,9 @@ from PIL import Image
 from src.data import frames
 from src.heatmap.detector import Detector, decode, local_average
 from src.heatmap.model import build_model, inputs, patch_view, preprocess, response
-from src.heatmap.train import add_context, hard_examples, heatmap
-from src.predict import predict, sources
+from src.heatmap.train import add_context, augment, hard_examples, heatmap
+from src.heatmap.verifier import VerifiedDetector
+from src.predict import main, predict, sources
 
 
 def crossing():
@@ -184,6 +186,54 @@ def test_verifier_patch_keeps_xy_and_pads_all_channels_at_image_edge():
     np.testing.assert_array_equal(crop[:, 8:12, 6:9], window)
     assert not crop[:, :8].any()
     assert not crop[:, :, 9:].any()
+
+
+def test_verifier_resorts_without_moving_proposals_or_modifying_them():
+    detector = VerifiedDetector(rotate=False)
+    detector.model = torch.nn.Identity()
+    points = np.array([[8, 1, 0.6], [3, 4, 0.5], [2, 9, 0.1]])
+    # Support of 0.5 and 0.9 swaps the first two. The last falls below 0.4.
+    logits = np.array([0, np.log(9), 0], dtype=np.float32).reshape(3, 1, 1, 1)
+    hits = detector.verify(points, logits)
+    np.testing.assert_allclose(hits, [[3, 4, 1.9 / 3], [8, 1, 1.7 / 3]])
+    np.testing.assert_array_equal(points[:, 2], [0.6, 0.5, 0.1])
+
+
+def test_verified_cli_handles_short_unlabelled_stack(tmp_path, monkeypatch):
+    source = tmp_path / "short.tif"
+    image = crossing()
+    Image.fromarray(image).save(
+        source, save_all=True, append_images=[Image.fromarray(np.zeros_like(image))]
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "predict",
+            "--input",
+            str(source),
+            "--output",
+            str(tmp_path),
+            "--detector",
+            "heatmap-verified",
+        ],
+    )
+    main()
+    result = json.loads((tmp_path / "short.json").read_text())
+    first, last = result["frames"]
+    assert len(first["points"]) == 1
+    point = first["points"][0]
+    np.testing.assert_allclose([point["x"], point["y"]], [46, 24], atol=1)
+    assert 0.4 <= point["score"] <= 1
+    assert last == {"frame": 1, "points": []}
+
+
+def test_verifier_augmentation_keeps_scalar_labels_and_all_five_frames():
+    batch = torch.ones(3, 5, 17, 17)
+    labels = torch.tensor([1.0, 0.0, 1.0])
+    frames, targets = augment(batch, labels)
+    assert frames.shape == batch.shape
+    torch.testing.assert_close(targets, labels)
 
 
 def test_context_initialization_keeps_single_frame_response():

@@ -44,10 +44,13 @@ class HybridDetector:
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--detector",
-        choices=("heatmap", "heatmap-local", "radial", "hybrid"),
+        choices=("heatmap", "heatmap-local", "heatmap-verified", "radial", "hybrid"),
         default="heatmap",
     )
     parser.add_argument("--weights", type=Path)
+    parser.add_argument(
+        "--verifier-weights", type=Path, help="Override the patch classifier"
+    )
     parser.add_argument(
         "--single-pass", action="store_true", help="Disable rotation averaging"
     )
@@ -56,6 +59,8 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 def build_detector(
     parser: argparse.ArgumentParser, args: argparse.Namespace, threshold: float | None
 ) -> PointDetector:
+    if args.verifier_weights and args.detector != "heatmap-verified":
+        parser.error("--verifier-weights requires --detector heatmap-verified")
     if args.detector == "radial":
         if args.weights or args.single_pass:
             parser.error("--weights and --single-pass require heatmap or hybrid")
@@ -68,6 +73,19 @@ def build_detector(
     from .heatmap.detector import DEFAULT_THRESHOLD, WEIGHTS, Detector
 
     torch.set_num_threads(4)
+    if args.detector == "heatmap-verified":
+        from .heatmap.verifier import (
+            VERIFIED_THRESHOLD,
+            VERIFIER_WEIGHTS,
+            VerifiedDetector,
+        )
+
+        return VerifiedDetector(
+            args.weights or WEIGHTS,
+            args.verifier_weights or VERIFIER_WEIGHTS,
+            VERIFIED_THRESHOLD if threshold is None else threshold,
+            rotate=not args.single_pass,
+        )
     if threshold is None:
         threshold = DEFAULT_THRESHOLD
     if args.detector in ("heatmap", "heatmap-local"):
