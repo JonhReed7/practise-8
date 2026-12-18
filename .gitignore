@@ -7,6 +7,8 @@
 /runs/
 /submission.local.json
 /submission.local.zip
+/report.local.md
+/individual.local.md
 
 # Python and tools
 .venv/
